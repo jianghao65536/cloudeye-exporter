@@ -14,6 +14,8 @@ import (
 var (
 	ecsInfo    serversInfo
 	agtEcsInfo serversInfo
+
+	agtEcsRefreshing bool
 )
 
 type ECSInfo struct{}
@@ -226,36 +228,47 @@ func (getter AGTECSInfo) GetResourceInfo() (map[string]labelInfo, []model.Metric
 	agtEcsInfo.Lock()
 	defer agtEcsInfo.Unlock()
 	if agtEcsInfo.LabelInfo == nil {
-		agtEcsInfo.FilterMetrics = getECSAGTMetrics()
-		agtEcsInfo.LabelInfo = ecsInfo.LabelInfo
-		agtEcsInfo.TTL = time.Now().Add(GetResourceInfoExpirationTime()).Unix()
-	}
-	if time.Now().Unix() > agtEcsInfo.TTL {
-		go func() {
-			metrics := getECSAGTMetrics()
-			agtEcsInfo.Lock()
-			defer agtEcsInfo.Unlock()
-			agtEcsInfo.FilterMetrics = metrics
-			agtEcsInfo.LabelInfo = ecsInfo.LabelInfo
-			agtEcsInfo.TTL = time.Now().Add(GetResourceInfoExpirationTime()).Unix()
-		}()
+		updateAGTECSCacheLocked(getECSAGTMetrics())
+	} else if time.Now().Unix() > agtEcsInfo.TTL && !agtEcsRefreshing {
+		agtEcsRefreshing = true
+		go refreshAGTECSCache()
 	}
 	return agtEcsInfo.LabelInfo, agtEcsInfo.FilterMetrics
 }
 
-func getECSAGTMetrics() []model.MetricInfoList {
-	allMetrics, err := listAllMetrics("AGT.ECS")
-	var filteredMetrics []model.MetricInfoList
+func refreshAGTECSCache() {
+	labels, metrics, err := getECSAGTMetrics()
+	agtEcsInfo.Lock()
+	defer agtEcsInfo.Unlock()
+	agtEcsRefreshing = false
+	updateAGTECSCacheLocked(labels, metrics, err)
+}
+
+func updateAGTECSCacheLocked(labels map[string]labelInfo, metrics []model.MetricInfoList, err error) {
 	if err != nil {
 		logs.Logger.Errorf("Get all metrics of AGT.ECS error: %s", err.Error())
-		return filteredMetrics
+		return
 	}
-	if ecsInfo.LabelInfo == nil {
-		logs.Logger.Info("No ecs resource info found, skip to query agent metrics info")
-		return filteredMetrics
+	if labels == nil {
+		return
+	}
+	agtEcsInfo.FilterMetrics = metrics
+	agtEcsInfo.LabelInfo = labels
+	agtEcsInfo.TTL = time.Now().Add(GetResourceInfoExpirationTime()).Unix()
+}
+
+func getECSAGTMetrics() (map[string]labelInfo, []model.MetricInfoList, error) {
+	allMetrics, err := listAllMetrics("AGT.ECS")
+	if err != nil {
+		return nil, nil, err
 	}
 	ecsInfo.Lock()
 	defer ecsInfo.Unlock()
+	if ecsInfo.LabelInfo == nil {
+		logs.Logger.Info("No ecs resource info found, skip to query agent metrics info")
+		return nil, nil, nil
+	}
+	var filteredMetrics []model.MetricInfoList
 	for _, metric := range allMetrics {
 		serverKey := getServerResourceKeyFromMetricInfo(metric)
 		if serverKey == "" {
@@ -269,5 +282,5 @@ func getECSAGTMetrics() []model.MetricInfoList {
 			filteredMetrics = append(filteredMetrics, metric)
 		}
 	}
-	return filteredMetrics
+	return ecsInfo.LabelInfo, filteredMetrics, nil
 }

@@ -119,11 +119,10 @@ func listAllMetrics(namespace string) ([]model.MetricInfoList, error) {
     limit := int32(1000)
     reqParam := &model.ListMetricsRequest{Limit: &limit, Namespace: &namespace}
     var metricData []model.MetricInfoList
-    for {
+    for page := 1; ; page++ {
         res, err := getCESClient().ListMetrics(reqParam)
         if err != nil {
-            logs.Logger.Errorf("ListMetrics error, detail: %s", err.Error())
-            break
+            return nil, fmt.Errorf("list metrics for namespace %q, page %d: %w", namespace, page, err)
         }
         if res.Metrics == nil {
             break

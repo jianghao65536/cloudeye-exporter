@@ -60,26 +60,32 @@ func (getter SERVICEBMSInfo) GetResourceInfo() (map[string]labelInfo, []cesmodel
 	serviceBmsInfo.Lock()
 	defer serviceBmsInfo.Unlock()
 	if serviceBmsInfo.LabelInfo == nil || time.Now().Unix() > serviceBmsInfo.TTL {
-		serviceBmsInfo.FilterMetrics = getServiceBMSMetrics()
-		serviceBmsInfo.LabelInfo = bmsInfo.LabelInfo
-		serviceBmsInfo.TTL = time.Now().Add(GetResourceInfoExpirationTime()).Unix()
+		labels, metrics, err := getServiceBMSMetrics()
+		if err != nil {
+			logs.Logger.Errorf("Get all metrics of SERVICE.BMS error: %s", err.Error())
+			return serviceBmsInfo.LabelInfo, serviceBmsInfo.FilterMetrics
+		}
+		if labels != nil {
+			serviceBmsInfo.FilterMetrics = metrics
+			serviceBmsInfo.LabelInfo = labels
+			serviceBmsInfo.TTL = time.Now().Add(GetResourceInfoExpirationTime()).Unix()
+		}
 	}
 	return serviceBmsInfo.LabelInfo, serviceBmsInfo.FilterMetrics
 }
 
-func getServiceBMSMetrics() []cesmodel.MetricInfoList {
+func getServiceBMSMetrics() (map[string]labelInfo, []cesmodel.MetricInfoList, error) {
 	allMetrics, err := listAllMetrics("SERVICE.BMS")
-	var filteredMetrics []cesmodel.MetricInfoList
 	if err != nil {
-		logs.Logger.Errorf("Get all metrics of SERVICE.BMS error: %s", err.Error())
-		return filteredMetrics
-	}
-	if bmsInfo.LabelInfo == nil {
-		logs.Logger.Info("No bms resource info found, skip to query agent metrics info")
-		return filteredMetrics
+		return nil, nil, err
 	}
 	bmsInfo.Lock()
 	defer bmsInfo.Unlock()
+	if bmsInfo.LabelInfo == nil {
+		logs.Logger.Info("No bms resource info found, skip to query agent metrics info")
+		return nil, nil, nil
+	}
+	var filteredMetrics []cesmodel.MetricInfoList
 	for _, metric := range allMetrics {
 		serverKey := getServerResourceKeyFromMetricInfo(metric)
 		if serverKey == "" {
@@ -93,5 +99,5 @@ func getServiceBMSMetrics() []cesmodel.MetricInfoList {
 			filteredMetrics = append(filteredMetrics, metric)
 		}
 	}
-	return filteredMetrics
+	return bmsInfo.LabelInfo, filteredMetrics, nil
 }

@@ -41,11 +41,14 @@ func (getter SFSInfo) GetResourceInfo() (map[string]labelInfo, []model.MetricInf
 		}
 
 		bucketMetrics, err := getBucketMetrics()
-		if err == nil {
-			filterMetrics = append(filterMetrics, bucketMetrics...)
-		} else {
+		if err != nil {
 			logs.Logger.Errorf("Get bucket metrics error: %s", err.Error())
+			if sfsInfo.LabelInfo != nil {
+				return sfsInfo.LabelInfo, sfsInfo.FilterMetrics
+			}
+			return resourceInfos, filterMetrics
 		}
+		filterMetrics = append(filterMetrics, bucketMetrics...)
 		sfsInfo.LabelInfo = resourceInfos
 		sfsInfo.FilterMetrics = filterMetrics
 		sfsInfo.TTL = time.Now().Add(GetResourceInfoExpirationTime()).Unix()

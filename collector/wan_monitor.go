@@ -84,7 +84,7 @@ func (getter WanMonitorInfo) GetResourceInfo() (map[string]labelInfo, []model.Me
 		metrics, err := listAllMetrics(namespace)
 		if err != nil {
 			logs.Logger.Errorf("Get all metrics error, detail: %s", err.Error())
-			return nil, nil
+			return wanMonitorInfo.LabelInfo, wanMonitorInfo.FilterMetrics
 		}
 		getTaskIdDimInfo(metrics, &filterMetrics, resourceInfos, taskMap)
 		getTaskIdCityDimInfo(metrics, &filterMetrics, resourceInfos, taskMap, probeMap)
